@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using System.Net.Http.Json;
 using LibForBlog.BlogModels;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -87,6 +89,92 @@ public sealed class HttpCharacterizationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(expectedContent, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task PublicContentApiExposesOnlyContentValues()
+    {
+        using var response = await _client.GetAsync("/api/content");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(
+            await response.Content.ReadAsStreamAsync());
+        Assert.True(json.RootElement.TryGetProperty("indexBody", out _));
+        Assert.True(json.RootElement.TryGetProperty("privacyBody", out _));
+        Assert.True(json.RootElement.TryGetProperty("siteName", out _));
+        var text = json.RootElement.GetRawText();
+        Assert.DoesNotContain("AspNetUsers", text);
+        Assert.DoesNotContain("Movie", text);
+    }
+
+    [Fact]
+    public async Task ProtectedContentApiRejectsAnonymousAndAllowsOwner()
+    {
+        using (var anonymous = await _client.GetAsync("/api/hometext"))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        await SignInAsync();
+        using var owner = await _client.GetAsync("/api/hometext");
+        Assert.Equal(HttpStatusCode.OK, owner.StatusCode);
+    }
+
+    [Fact]
+    public async Task ContentApiCreateReplaceEditAndDeleteHaveStableErrors()
+    {
+        await SignInAsync();
+        var page = await _client.GetStringAsync("/HomeText/Create");
+        var token = AntiforgeryToken(page);
+
+        using var duplicateRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/IndexBody");
+        duplicateRequest.Headers.Add("X-XSRF-TOKEN", token);
+        duplicateRequest.Content = JsonContent.Create(new { Value = "api replacement" });
+        using var duplicate = await _client.SendAsync(duplicateRequest);
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+
+        var json = JsonDocument.Parse(
+            await duplicate.Content.ReadAsStreamAsync());
+        Assert.True(json.RootElement.TryGetProperty("id", out var id));
+        Assert.Equal(
+            "api replacement",
+            (await _client.GetFromJsonAsync<JsonElement>("/api/hometext/" +
+                id.GetInt32())).GetProperty("value").GetString());
+
+        using var emptyRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/IndexBody");
+        emptyRequest.Headers.Add("X-XSRF-TOKEN", token);
+        emptyRequest.Content = JsonContent.Create(new { Value = "" });
+        using var empty = await _client.SendAsync(emptyRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+
+        using var missingRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/id/99999");
+        missingRequest.Headers.Add("X-XSRF-TOKEN", token);
+        missingRequest.Content = JsonContent.Create(
+            new { Name = "IndexBody", Value = "missing" });
+        using var missing = await _client.SendAsync(missingRequest);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        using var invalidNameRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/UnknownName");
+        invalidNameRequest.Headers.Add("X-XSRF-TOKEN", token);
+        invalidNameRequest.Content = JsonContent.Create(new { Value = "invalid" });
+        using var invalidName = await _client.SendAsync(invalidNameRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidName.StatusCode);
+
+        using var conflictRequest = new HttpRequestMessage(
+            HttpMethod.Put, $"/api/hometext/id/{id.GetInt32()}");
+        conflictRequest.Headers.Add("X-XSRF-TOKEN", token);
+        conflictRequest.Content = JsonContent.Create(
+            new { Name = "PrivacyBody", Value = "conflict" });
+        using var conflict = await _client.SendAsync(conflictRequest);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        using var deleteRequest = new HttpRequestMessage(
+            HttpMethod.Delete, $"/api/hometext/{id.GetInt32()}");
+        deleteRequest.Headers.Add("X-XSRF-TOKEN", token);
+        using var deleted = await _client.SendAsync(deleteRequest);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
     }
 
     [Fact]

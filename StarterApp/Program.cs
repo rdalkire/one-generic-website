@@ -62,10 +62,31 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.IsEssential = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = cookieSecurePolicy;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
 });
 
 builder.Services.AddAntiforgery(options =>
 {
+    options.HeaderName = "X-XSRF-TOKEN";
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
@@ -145,4 +166,108 @@ app.MapControllerRoute(
 
 app.MapRazorPages();
 
+app.MapGet("/api/content", (IHomeTextStore store) =>
+{
+    string? Value(HomeTextName name) => store.Read(name)?.Value;
+    return Results.Ok(new
+    {
+        SiteName = Value(HomeTextName.SiteName),
+        IndexBody = Value(HomeTextName.IndexBody),
+        PrivacyBody = Value(HomeTextName.PrivacyBody)
+    });
+});
+
+var contentApi = app.MapGroup("/api/hometext")
+    .RequireAuthorization("ContentEditors");
+
+contentApi.MapGet("/", (IHomeTextStore store) =>
+    Results.Ok(store.List().Select(record => new
+    {
+        record.Id,
+        Name = record.Name.ToString(),
+        record.Value
+    })));
+
+contentApi.MapGet("/{id:int}", (int id, IHomeTextStore store) =>
+{
+    var record = store.Read(id);
+    return record is null
+        ? Results.NotFound()
+        : Results.Ok(new
+        {
+            record.Id,
+            Name = record.Name.ToString(),
+            record.Value
+        });
+});
+
+contentApi.MapPut("/{name}", async (
+    HttpContext httpContext,
+    string name,
+    HomeTextWriteRequest request,
+    IHomeTextStore store,
+    IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(httpContext);
+    if (!Enum.TryParse<HomeTextName>(name, true, out var parsed) ||
+        !Enum.IsDefined(parsed))
+        return Results.BadRequest(new { error = "Invalid name." });
+
+    var result = new CreateOrReplaceHomeText(store).Execute(
+        new CreateOrReplaceHomeTextRequest(parsed, request.Value));
+    if (!result.Succeeded)
+        return Results.BadRequest(new { error = result.Error.ToString() });
+
+    var record = result.Value!;
+    return Results.Ok(new
+    {
+        record.Id,
+        Name = record.Name.ToString(),
+        record.Value
+    });
+});
+
+contentApi.MapPut("/id/{id:int}", async (
+    HttpContext httpContext,
+    int id,
+    HomeTextEditRequest request,
+    IHomeTextStore store,
+    IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(httpContext);
+    if (!Enum.TryParse<HomeTextName>(request.Name, true, out var parsed) ||
+        !Enum.IsDefined(parsed))
+        return Results.BadRequest(new { error = "Invalid name." });
+
+    var result = new EditHomeText(store).Execute(
+        new EditHomeTextRequest(id, parsed, request.Value));
+    return result.Error switch
+    {
+        HomeTextValidationError.NotFound => Results.NotFound(),
+        HomeTextValidationError.NameConflict =>
+            Results.Conflict(new { error = "NameConflict" }),
+        null => Results.Ok(new
+        {
+            result.Value!.Id,
+            Name = result.Value.Name.ToString(),
+            result.Value.Value
+        }),
+        _ => Results.BadRequest(new { error = result.Error.ToString() })
+    };
+});
+
+contentApi.MapDelete("/{id:int}", async (
+    HttpContext httpContext,
+    int id,
+    IHomeTextStore store,
+    IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(httpContext);
+    var result = new DeleteHomeText(store).Execute(id);
+    return result.Succeeded ? Results.NoContent() : Results.NotFound();
+});
+
 app.Run();
+
+public sealed record HomeTextWriteRequest(string Value);
+public sealed record HomeTextEditRequest(string Name, string Value);
