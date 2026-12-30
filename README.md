@@ -35,3 +35,74 @@ Things I still want to do with this:
     dotnet ef database update --project StarterApp --context SomeDbContext
     dotnet ef database update --project StarterApp --context SomeIdDbContext
     ```
+
+## Initialize the application owner and editors
+
+The application uses the Identity account ID, not an email address, as the
+authorization identifier. The primary owner and optional editors are read from:
+
+```text
+ContentAuthorization:PrimaryOwnerId
+ContentAuthorization:EditorIds
+```
+
+For development, store these values with .NET user secrets. The project already
+has a `UserSecretsId`.
+
+1. Start from a disposable or existing Identity database and find the account:
+
+   ```bash
+   sqlite3 StarterApp/../SqlLiteData/Ids.db
+   sqlite> SELECT Id, UserName, Email FROM AspNetUsers;
+   sqlite> .quit
+   ```
+
+   Use the `AspNetUsers.Id` GUID. It is not the username or email address.
+
+2. Configure the primary owner:
+
+   ```bash
+   dotnet user-secrets set "ContentAuthorization:PrimaryOwnerId" "<owner-guid>" \
+     --project StarterApp
+   ```
+
+3. Optionally configure editors. Do not repeat the owner ID; the owner is
+   authorized automatically.
+
+   ```bash
+   dotnet user-secrets set "ContentAuthorization:EditorIds:0" "<editor-1-guid>" \
+     --project StarterApp
+   dotnet user-secrets set "ContentAuthorization:EditorIds:1" "<editor-2-guid>" \
+     --project StarterApp
+   ```
+
+4. Restart the application. If the primary owner is missing or malformed, the
+   application fails startup. An account not present in the owner/editor
+   allowlist cannot access Home Text management or Identity account management.
+   Account changes remain limited to the primary owner.
+
+For production, supply the same keys through the deployment's protected
+configuration/environment variables:
+
+```text
+ContentAuthorization__PrimaryOwnerId=<owner-guid>
+ContentAuthorization__EditorIds__0=<editor-1-guid>
+ContentAuthorization__EditorIds__1=<editor-2-guid>
+```
+
+### Planned first-run setup utility
+
+Plan item `0730` will add a separate administrator utility to create or locate
+the primary Identity account, display its stable ID and update the development
+or deployment configuration. Its intended commands are:
+
+```text
+StarterApp.Setup owner --email <owner-email>
+StarterApp.Setup add-editor --email <editor-email>
+StarterApp.Setup remove-editor --email <editor-email>
+StarterApp.Setup list
+```
+
+These commands are not yet implemented. Until the utility exists, use the
+database query and user-secrets/environment steps above. Passwords must remain
+interactive and must never be placed in command arguments.
