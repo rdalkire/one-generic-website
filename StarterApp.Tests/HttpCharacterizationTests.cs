@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using LibForBlog.BlogModels;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -46,6 +47,16 @@ public sealed class HttpCharacterizationTests : IDisposable
         _factory = new WebApplicationFactory<HomeController>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("ContentAuthorization:PrimaryOwnerId", "owner-id");
+            builder.UseSetting("ContentAuthorization:EditorIds:0", "editor-id");
+            builder.ConfigureAppConfiguration((_, configuration) =>
+            {
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ContentAuthorization:PrimaryOwnerId"] = "owner-id",
+                    ["ContentAuthorization:EditorIds:0"] = "editor-id"
+                });
+            });
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<SomeDbContext>();
@@ -127,7 +138,7 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
-    public async Task CurrentAuthorizationAlsoAllowsAnotherConfirmedAccount()
+    public async Task UnconfiguredConfirmedAccountCannotAccessHomeTextManagement()
     {
         await SignInAsync();
         var otherPassword = $"Test-{Guid.NewGuid():N}-Aa1!";
@@ -136,6 +147,7 @@ public sealed class HttpCharacterizationTests : IDisposable
             var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
             var other = new IdentityUser
             {
+                Id = "other-id",
                 UserName = "other@example.test",
                 Email = "other@example.test",
                 EmailConfirmed = true
@@ -161,7 +173,71 @@ public sealed class HttpCharacterizationTests : IDisposable
         using var login = await _client.PostAsync("/Identity/Account/Login", form);
         Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
         using var response = await _client.GetAsync("/HomeText");
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.EndsWith("/Identity/Account/AccessDenied",
+            response.Headers.Location?.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task ConfiguredEditorCanAccessHomeTextManagement()
+    {
+        var password = $"Test-{Guid.NewGuid():N}-Aa1!";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var editor = new IdentityUser
+            {
+                Id = "editor-id",
+                UserName = "editor@example.test",
+                Email = "editor@example.test",
+                EmailConfirmed = true
+            };
+            Assert.True((await users.CreateAsync(editor, password)).Succeeded);
+        }
+
+        var loginPage = await _client.GetStringAsync("/Identity/Account/Login");
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Input.Email"] = "editor@example.test",
+            ["Input.Password"] = password,
+            ["__RequestVerificationToken"] = AntiforgeryToken(loginPage)
+        });
+        using var login = await _client.PostAsync("/Identity/Account/Login", form);
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        using var response = await _client.GetAsync("/HomeText");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConfiguredEditorCannotAccessOwnerAccountManagement()
+    {
+        var password = $"Test-{Guid.NewGuid():N}-Aa1!";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var editor = new IdentityUser
+            {
+                Id = "editor-id",
+                UserName = "editor@example.test",
+                Email = "editor@example.test",
+                EmailConfirmed = true
+            };
+            Assert.True((await users.CreateAsync(editor, password)).Succeeded);
+        }
+
+        var loginPage = await _client.GetStringAsync("/Identity/Account/Login");
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Input.Email"] = "editor@example.test",
+            ["Input.Password"] = password,
+            ["__RequestVerificationToken"] = AntiforgeryToken(loginPage)
+        });
+        using var login = await _client.PostAsync("/Identity/Account/Login", form);
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        using var response = await _client.GetAsync("/Identity/Account/Manage/Index");
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.EndsWith("/Identity/Account/AccessDenied",
+            response.Headers.Location?.AbsolutePath);
     }
 
     [Fact]
@@ -388,6 +464,7 @@ public sealed class HttpCharacterizationTests : IDisposable
             var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
             var user = new IdentityUser
             {
+                Id = "owner-id",
                 UserName = "owner@example.test",
                 Email = "owner@example.test",
                 EmailConfirmed = true
@@ -537,6 +614,7 @@ public sealed class HttpCharacterizationTests : IDisposable
             var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
             var user = new IdentityUser
             {
+                Id = "owner-id",
                 UserName = "owner@example.test",
                 Email = "owner@example.test",
                 EmailConfirmed = true

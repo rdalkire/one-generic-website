@@ -4,6 +4,7 @@ using StarterApp.Data;
 using LibForBlog.BlogModels;
 using System.Reflection;
 using Microsoft.AspNetCore.Identity;
+using StarterApp.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -46,6 +47,38 @@ else
 
 builder.Services.AddDefaultIdentity<IdentityUser>(options => options.SignIn.RequireConfirmedAccount = true)
     .AddEntityFrameworkStores<SomeIdDbContext>();
+
+var contentEditorOptions = builder.Configuration
+    .GetSection(ContentEditorOptions.SectionName)
+    .Get<ContentEditorOptions>() ?? new ContentEditorOptions();
+contentEditorOptions.Validate();
+builder.Services.AddSingleton(contentEditorOptions);
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("ContentEditors", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context =>
+            contentEditorOptions.IsEditor(
+                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+    });
+    options.AddPolicy("PrimaryOwner", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context =>
+            contentEditorOptions.IsPrimaryOwner(
+                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+    });
+});
+
+builder.Services.AddRazorPages()
+    .AddRazorPagesOptions(options =>
+    {
+        options.Conventions.AuthorizeAreaFolder(
+            "Identity", "/Account/Manage", "PrimaryOwner");
+        options.Conventions.AuthorizeFolder(
+            "/Identity/Account/Manage", "PrimaryOwner");
+    });
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();

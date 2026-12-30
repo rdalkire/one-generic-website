@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace StarterApp.Controllers
 {
-    [Authorize]
+    [Authorize(Policy = "ContentEditors")]
     public class HomeTextController : Controller
     {
         private readonly SomeDbContext _context;
