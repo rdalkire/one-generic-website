@@ -99,6 +99,15 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
+    public async Task MoviesRoutesAreNoLongerAvailableToTheOwner()
+    {
+        await SignInAsync();
+
+        using var response = await _client.GetAsync("/Movies");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task RegistrationRedirectsToLogin()
     {
         var response = await _client.GetAsync("/Identity/Account/Register");

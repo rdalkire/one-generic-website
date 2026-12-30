@@ -80,7 +80,7 @@ public sealed class BaselineCharacterizationTests : IDisposable
     }
 
     [Fact]
-    public void SeedingDoesNotOverwriteExistingContentWhenMoviesNeedSeeding()
+    public void SeedingDoesNotOverwriteExistingContentOrSeedMovies()
     {
         int originalId;
         using (var scope = _services.CreateScope())
@@ -100,7 +100,6 @@ public sealed class BaselineCharacterizationTests : IDisposable
         var saved = Assert.Single(dbAfterSeeding.HomeText);
         Assert.Equal(originalId, saved.Id);
         Assert.Equal("existing content", saved.Value);
-        Assert.NotEmpty(dbAfterSeeding.Movie);
     }
 
     [Fact]
@@ -118,11 +117,10 @@ public sealed class BaselineCharacterizationTests : IDisposable
         using var verification = _services.CreateScope();
         var db = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
         Assert.Empty(db.HomeText);
-        Assert.Empty(db.Movie);
     }
 
     [Fact]
-    public void SeedingSucceedsOnReadOnlyConnectionWhenBothTablesArePopulated()
+    public void SeedingSucceedsOnReadOnlyConnectionWhenHomeTextIsPopulated()
     {
         SeedData.Initialize(_services);
         using (var command = _connection.CreateCommand())
@@ -136,11 +134,10 @@ public sealed class BaselineCharacterizationTests : IDisposable
         using var verification = _services.CreateScope();
         var db = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
         Assert.Equal(3, db.HomeText.Count());
-        Assert.NotEmpty(db.Movie);
     }
 
     [Fact]
-    public void SeedingFailsOnReadOnlyConnectionWhenMoviesNeedSeeding()
+    public void SeedingDoesNotWriteMoviesOnReadOnlyConnection()
     {
         using (var scope = _services.CreateScope())
         {
@@ -154,13 +151,62 @@ public sealed class BaselineCharacterizationTests : IDisposable
             command.ExecuteNonQuery();
         }
 
-        var error = Assert.Throws<SqliteException>(() => SeedData.Initialize(_services));
-        Assert.Equal(8, error.SqliteErrorCode);
+        SeedData.Initialize(_services);
 
         using var verification = _services.CreateScope();
         var dbAfterSeeding = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
         Assert.Equal("existing content", Assert.Single(dbAfterSeeding.HomeText).Value);
-        Assert.Empty(dbAfterSeeding.Movie);
+    }
+
+    [Fact]
+    public async Task RemoveMoviesMigrationPreservesHomeTextAndRemovesExistingRows()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<SomeDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var db = new SomeDbContext(options);
+
+        await db.Database.MigrateAsync("20220915200904_HomeTextUniqueness");
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO HomeText (Name, Value) VALUES (1, 'preserved');
+                INSERT INTO Movie (Title, ReleaseDate, Genre, Price, Rating)
+                VALUES ('retired', '2020-01-01', 'test', 1.0, 'PG');
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await db.Database.MigrateAsync();
+
+        await using var verify = connection.CreateCommand();
+        verify.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Movie';
+            """;
+        Assert.Equal(0L, await verify.ExecuteScalarAsync());
+
+        verify.CommandText = "SELECT COUNT(*) FROM HomeText WHERE Value='preserved';";
+        Assert.Equal(1L, await verify.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task MigrationChainWillNotCreateOrRequireMovieTable()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<SomeDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var db = new SomeDbContext(options);
+
+        await db.Database.MigrateAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Movie';";
+        Assert.Equal(0L, await command.ExecuteScalarAsync());
     }
 
     [Fact]
