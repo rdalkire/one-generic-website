@@ -108,6 +108,21 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenApiDocumentIncludesPublicAndProtectedContentPaths()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+        var paths = document.RootElement.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/content", out _));
+        Assert.True(paths.TryGetProperty("/api/hometext", out _));
+        Assert.True(paths.TryGetProperty("/api/hometext/{id}", out _));
+        Assert.True(paths.TryGetProperty("/api/hometext/{name}", out _));
+    }
+
+    [Fact]
     public async Task ProtectedContentApiRejectsAnonymousAndAllowsOwner()
     {
         using (var anonymous = await _client.GetAsync("/api/hometext"))
@@ -526,7 +541,7 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
-    public async Task SignOutClearsBrowserCookieButDoesNotRevokeCopiedCookie()
+    public async Task SignOutClearsBrowserCookieAndRejectsCopiedCookie()
     {
         var cookie = await SignInAsync();
         var page = await _client.GetStringAsync("/HomeText");
@@ -548,7 +563,7 @@ public sealed class HttpCharacterizationTests : IDisposable
         using var replay = new HttpRequestMessage(HttpMethod.Get, "/HomeText");
         replay.Headers.Add("Cookie", cookie);
         using var replayResponse = await replayClient.SendAsync(replay);
-        Assert.Equal(HttpStatusCode.OK, replayResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, replayResponse.StatusCode);
     }
 
     [Fact]

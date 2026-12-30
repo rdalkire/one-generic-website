@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Logging;
+using StarterApp.Authorization;
 
 namespace StarterApp.Areas.Identity.Pages.Account
 {
@@ -16,15 +17,39 @@ namespace StarterApp.Areas.Identity.Pages.Account
     {
         private readonly SignInManager<IdentityUser> _signInManager;
         private readonly ILogger<LogoutModel> _logger;
+        private readonly UserManager<IdentityUser> _userManager;
+        private readonly ContentEditorOptions _editorOptions;
 
-        public LogoutModel(SignInManager<IdentityUser> signInManager, ILogger<LogoutModel> logger)
+        public LogoutModel(
+            SignInManager<IdentityUser> signInManager,
+            UserManager<IdentityUser> userManager,
+            ContentEditorOptions editorOptions,
+            ILogger<LogoutModel> logger)
         {
             _signInManager = signInManager;
+            _userManager = userManager;
+            _editorOptions = editorOptions;
             _logger = logger;
         }
 
         public async Task<IActionResult> OnPost(string returnUrl = null)
         {
+            var accountIds = _editorOptions.EditorIds
+                .Append(_editorOptions.PrimaryOwnerId)
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal);
+            foreach (var accountId in accountIds)
+            {
+                var account = await _userManager.FindByIdAsync(accountId!);
+                if (account is null)
+                    continue;
+
+                var result = await _userManager.UpdateSecurityStampAsync(account);
+                if (!result.Succeeded)
+                    throw new InvalidOperationException(
+                        "Could not invalidate configured human browser sessions.");
+            }
+
             await _signInManager.SignOutAsync();
             _logger.LogInformation("User logged out.");
             if (returnUrl != null)

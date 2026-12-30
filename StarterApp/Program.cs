@@ -84,6 +84,11 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+{
+    options.ValidationInterval = TimeSpan.Zero;
+});
+
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-XSRF-TOKEN";
@@ -129,6 +134,7 @@ builder.Services.AddScoped<IHomeTextStore, EfHomeTextStore>();
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
@@ -165,6 +171,7 @@ app.MapControllerRoute(
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.MapRazorPages();
+app.MapOpenApi();
 
 app.MapGet("/api/content", (IHomeTextStore store) =>
 {
