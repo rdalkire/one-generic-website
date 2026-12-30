@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 
 namespace LibForBlog.BlogModels
@@ -7,7 +6,6 @@ namespace LibForBlog.BlogModels
         SiteName, IndexBody, PrivacyBody
     }
 
-    [Index(nameof(Name), IsUnique = true)]
     public class HomeText{
 
         public int Id { get; set; }

@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using LibForBlog.BlogModels;
 using Microsoft.AspNetCore.Authorization;
+using Core.Blog;
+using StarterApp.Infrastructure;
 
 namespace StarterApp.Controllers
 {
@@ -16,10 +18,12 @@ namespace StarterApp.Controllers
     public class HomeTextController : Controller
     {
         private readonly SomeDbContext _context;
+        private readonly IHomeTextStore _store;
 
-        public HomeTextController(SomeDbContext context)
+        public HomeTextController(SomeDbContext context, IHomeTextStore store)
         {
             _context = context;
+            _store = store;
         }
 
         // GET: HomeText
@@ -64,32 +68,17 @@ namespace StarterApp.Controllers
         public async Task<IActionResult> Create(
             [Bind("Id,Name,Value")] HomeText homeText)
         {
-            
             if (ModelState.IsValid)
             {
-                _context.Add(homeText);
-
-                try
-                { 
-                    await _context.SaveChangesAsync();
-                }catch( DbUpdateException )
+                var result = new CreateOrReplaceHomeText(_store).Execute(
+                    new CreateOrReplaceHomeTextRequest(
+                        (HomeTextName)homeText.Name,
+                        homeText.Value ?? string.Empty));
+                if (!result.Succeeded)
                 {
-                    // If there's already a HomeText record for this, edit the
-                    // existing one instead
-                    _context.Remove(homeText);
-
-                    var newText = homeText.Value;
-
-                    homeText = await _context.HomeText.Where( 
-                        h => h.Name == homeText.Name ).FirstAsync();
-
-                    homeText.Value = newText;
-
-                    _context.Update(homeText);
-                    await _context.SaveChangesAsync();
-
+                    ModelState.AddModelError(nameof(homeText.Value), "A valid value is required.");
+                    return View(homeText);
                 }
-
                 return RedirectToAction(nameof(Index));
             }
             return View(homeText);
@@ -127,21 +116,24 @@ namespace StarterApp.Controllers
 
             if (ModelState.IsValid)
             {   
-                try
+                var result = new EditHomeText(_store).Execute(
+                    new EditHomeTextRequest(
+                        id,
+                        (HomeTextName)homeText.Name,
+                        homeText.Value ?? string.Empty));
+                if (result.Error == HomeTextValidationError.NotFound)
+                    return NotFound();
+                if (result.Error == HomeTextValidationError.NameConflict)
                 {
-                    _context.Update(homeText);
-                    await _context.SaveChangesAsync();
+                    ModelState.AddModelError(nameof(homeText.Name),
+                        "Another record already uses this name.");
+                    return View(homeText);
                 }
-                catch (DbUpdateConcurrencyException)
+                if (!result.Succeeded)
                 {
-                    if (!HomeTextExists(homeText.Id))
-                    {
-                        return NotFound();
-                    }
-                    else
-                    {
-                        throw;
-                    }
+                    ModelState.AddModelError(nameof(homeText.Value),
+                        "A valid value is required.");
+                    return View(homeText);
                 }
                 return RedirectToAction(nameof(Index));
             }
@@ -171,18 +163,9 @@ namespace StarterApp.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            if (_context.HomeText == null)
-            {
-                return Problem(
-                    "Entity set 'SomeDbContext.HomeText' is null.");
-            }
-            var homeText = await _context.HomeText.FindAsync(id);
-            if (homeText != null)
-            {
-                _context.HomeText.Remove(homeText);
-            }
-            
-            await _context.SaveChangesAsync();
+            var result = new DeleteHomeText(_store).Execute(id);
+            if (!result.Succeeded)
+                return NotFound();
             return RedirectToAction(nameof(Index));
         }
 

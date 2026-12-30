@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
 using StarterApp.Authorization;
+using Core.Blog;
+using StarterApp.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -101,6 +103,8 @@ builder.Services.AddRazorPages()
         options.Conventions.AuthorizeFolder(
             "/Identity/Account/Manage", "PrimaryOwner");
     });
+
+builder.Services.AddScoped<IHomeTextStore, EfHomeTextStore>();
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();

@@ -20,6 +20,7 @@ namespace StarterApp.Data;
         {
             base.OnModelCreating(modelBuilder);
             // Input remains required, but migration history permits null values.
+            modelBuilder.Entity<HomeText>().HasIndex(item => item.Name).IsUnique();
             modelBuilder.Entity<HomeText>().Property(item => item.Value).IsRequired(false);
         }
     }

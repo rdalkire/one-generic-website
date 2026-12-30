@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StarterApp.Controllers;
 using StarterApp.Data;
+using StarterApp.Infrastructure;
 
 namespace StarterApp.Tests;
 
@@ -35,7 +36,7 @@ public sealed class BaselineCharacterizationTests : IDisposable
         db.HomeText.Add(original);
         await db.SaveChangesAsync();
 
-        var controller = new HomeTextController(db);
+        var controller = new HomeTextController(db, new EfHomeTextStore(db));
         var result = await controller.Create(
             new HomeText { Name = HomeTextNames.IndexBody, Value = "after" });
 
