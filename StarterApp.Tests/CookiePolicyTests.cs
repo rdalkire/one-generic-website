@@ -11,7 +11,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using StarterApp.Controllers;
 using StarterApp.Data;
 
 namespace StarterApp.Tests;
@@ -35,7 +34,7 @@ public sealed class CookiePolicyTests
             new DbContextOptionsBuilder<SomeIdDbContext>().UseSqlite(identityDatabase).Options))
             await identity.Database.MigrateAsync();
 
-        await using var factory = new WebApplicationFactory<HomeController>()
+        await using var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment(environmentName);

@@ -1,11 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using Core.Blog;
 using LibForBlog.BlogModels;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using StarterApp.Controllers;
 using StarterApp.Data;
 using StarterApp.Infrastructure;
 
@@ -36,29 +34,13 @@ public sealed class BaselineCharacterizationTests : IDisposable
         db.HomeText.Add(original);
         await db.SaveChangesAsync();
 
-        var controller = new HomeTextController(db, new EfHomeTextStore(db));
-        var result = await controller.Create(
-            new HomeText { Name = HomeTextNames.IndexBody, Value = "after" });
-
-        var redirect = Assert.IsType<RedirectToActionResult>(result);
-        Assert.Equal(nameof(HomeTextController.Index), redirect.ActionName);
+        var useCase = new CreateOrReplaceHomeText(new EfHomeTextStore(db));
+        var result = useCase.Execute(new CreateOrReplaceHomeTextRequest(
+            HomeTextName.IndexBody, "after"));
+        Assert.True(result.Succeeded);
         var saved = Assert.Single(await db.HomeText.AsNoTracking().ToListAsync());
         Assert.Equal(original.Id, saved.Id);
         Assert.Equal("after", saved.Value);
-    }
-
-    [Fact]
-    public void MissingHomeAndPrivacyRecordsUseFallbackText()
-    {
-        using var scope = _services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<SomeDbContext>();
-        var controller = new HomeController(NullLogger<HomeController>.Instance, db);
-
-        controller.Index();
-        Assert.Equal("(undefined index/welcome body)", controller.ViewData["Body"]);
-
-        controller.Privacy();
-        Assert.Equal("(undefined privacy body)", controller.ViewData["Body"]);
     }
 
     [Fact]

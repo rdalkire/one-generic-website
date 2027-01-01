@@ -6,7 +6,11 @@ using System.Reflection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using StarterApp.Authorization;
+using StarterApp.Configuration;
+using Core.Identity;
+using Microsoft.Extensions.FileProviders;
 using Core.Blog;
 using StarterApp.Infrastructure;
 
@@ -103,21 +107,28 @@ var contentEditorOptions = builder.Configuration
     .Get<ContentEditorOptions>() ?? new ContentEditorOptions();
 contentEditorOptions.Validate();
 builder.Services.AddSingleton(contentEditorOptions);
+builder.Services.AddSingleton<IApplicationPrincipalResolver>(
+    new ApplicationPrincipalResolver(
+        contentEditorOptions.PrimaryOwnerId!,
+        new HashSet<string>(
+            contentEditorOptions.EditorIds,
+            StringComparer.Ordinal)));
+builder.Services.AddScoped<IAuthorizationHandler,
+    ApplicationPrincipalAuthorizationHandler>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("ContentEditors", policy =>
     {
         policy.RequireAuthenticatedUser();
-        policy.RequireAssertion(context =>
-            contentEditorOptions.IsEditor(
-                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+        policy.Requirements.Add(new ApplicationPrincipalRequirement(
+            ApplicationRole.PrimaryOwner,
+            ApplicationRole.ContentEditor));
     });
     options.AddPolicy("PrimaryOwner", policy =>
     {
         policy.RequireAuthenticatedUser();
-        policy.RequireAssertion(context =>
-            contentEditorOptions.IsPrimaryOwner(
-                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+        policy.Requirements.Add(new ApplicationPrincipalRequirement(
+            ApplicationRole.PrimaryOwner));
     });
 });
 
@@ -131,12 +142,52 @@ builder.Services.AddRazorPages()
     });
 
 builder.Services.AddScoped<IHomeTextStore, EfHomeTextStore>();
+builder.Services.Configure<PublicUiOptions>(
+    builder.Configuration.GetSection(PublicUiOptions.SectionName));
+builder.Services.AddSingleton(builder.Configuration
+    .GetSection(PublicUiOptions.SectionName)
+    .Get<PublicUiOptions>() ?? new PublicUiOptions());
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (Exception exception)
+    {
+        if (!context.Request.Path.StartsWithSegments("/api"))
+            throw;
+
+        var logger = context.RequestServices
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("ApiStorage");
+        logger.LogError(exception,
+            "API operation failed. TraceId={TraceId}",
+            context.TraceIdentifier);
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        context.Response.ContentType = "application/problem+json";
+        await context.Response.WriteAsJsonAsync(
+            new
+            {
+                type = "https://httpstatuses.com/503",
+                title = "Service unavailable",
+                status = 503,
+                detail = "The requested operation could not be completed.",
+                traceId = context.TraceIdentifier
+            },
+            options: null,
+            contentType: "application/problem+json",
+            cancellationToken: context.RequestAborted);
+    }
+});
 
 using (var scope = app.Services.CreateScope())
 {
@@ -159,6 +210,7 @@ if (!app.Environment.IsDevelopment())
 // [ ] 5000  Maybe keep this, UseHttpsRedirection() in place for DEV
 // app.UseHttpsRedirection();
 
+app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.UseRouting();
@@ -166,12 +218,71 @@ app.UseAuthentication();;
 
 app.UseAuthorization();
 
-app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}");
-
 app.MapRazorPages();
 app.MapOpenApi();
+
+app.MapGet("/api/public-ui", (PublicUiOptions options) =>
+    Results.Ok(new
+    {
+        showSignInLink = options.ShowSignInLink
+    }));
+
+app.MapGet("/api/antiforgery", (HttpContext context, IAntiforgery antiforgery) =>
+{
+    var token = antiforgery.GetAndStoreTokens(context);
+    return Results.Ok(new { token = token.RequestToken });
+}).AllowAnonymous();
+
+app.MapGet("/api/account/status", (HttpContext context) =>
+{
+    var accountId = context.User.FindFirst(
+        System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var userName = context.User.Identity?.IsAuthenticated == true
+        ? context.User.Identity.Name
+        : null;
+    return Results.Ok(new
+    {
+        signedIn = context.User.Identity?.IsAuthenticated == true,
+        accountId,
+        userName
+    });
+});
+
+app.MapPost("/api/account/login", async (
+    HttpContext context,
+    AccountLoginRequest request,
+    SignInManager<IdentityUser> signInManager,
+    IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(context);
+    if (string.IsNullOrWhiteSpace(request.Email) ||
+        string.IsNullOrWhiteSpace(request.Password))
+        return Results.BadRequest(new { error = "Email and password are required." });
+
+    var result = await signInManager.PasswordSignInAsync(
+        request.Email.Trim(),
+        request.Password,
+        isPersistent: false,
+        lockoutOnFailure: false);
+    if (result.RequiresTwoFactor)
+        return Results.Accepted("/api/account/two-factor",
+            new { requiresTwoFactor = true });
+    if (result.Succeeded)
+        return Results.NoContent();
+    if (result.IsLockedOut)
+        return Results.StatusCode(StatusCodes.Status423Locked);
+    return Results.Unauthorized();
+}).AllowAnonymous();
+
+app.MapPost("/api/account/logout", async (
+    HttpContext context,
+    SignInManager<IdentityUser> signInManager,
+    IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(context);
+    await signInManager.SignOutAsync();
+    return Results.NoContent();
+}).RequireAuthorization();
 
 app.MapGet("/api/content", (IHomeTextStore store) =>
 {
@@ -274,7 +385,49 @@ contentApi.MapDelete("/{id:int}", async (
     return result.Succeeded ? Results.NoContent() : Results.NotFound();
 });
 
+app.MapFallback(async (HttpContext context) =>
+{
+    if (!HttpMethods.IsGet(context.Request.Method))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    var path = context.Request.Path.Value ?? "/";
+    if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/openapi/", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/Identity/", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/Movies", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/Movies/", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/react", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/react/", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    if (Path.HasExtension(path))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    var indexPath = Path.Combine(app.Environment.WebRootPath, "index.html");
+    if (!File.Exists(indexPath))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    context.Response.ContentType = "text/html";
+    await context.Response.SendFileAsync(indexPath);
+});
+
 app.Run();
 
 public sealed record HomeTextWriteRequest(string Value);
 public sealed record HomeTextEditRequest(string Name, string Value);
+public sealed record AccountLoginRequest(string Email, string Password);
+
+public partial class Program;

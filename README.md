@@ -36,6 +36,86 @@ Things I still want to do with this:
     dotnet ef database update --project StarterApp --context SomeIdDbContext
     ```
 
+## Public UI sign-in link
+
+By default, anonymous visitors do not see a Sign in link. This keeps the site
+privacy-focused while the account route remains reachable manually:
+
+```text
+/account/sign-in
+```
+
+To show Sign in publicly, set this in `appsettings.json`, user secrets or an
+environment variable:
+
+```json
+{
+  "PublicUi": {
+    "ShowSignInLink": true
+  }
+}
+```
+
+Environment-variable form:
+
+```text
+PublicUi__ShowSignInLink=true
+```
+
+Signed-in users continue to see Account/Sign out controls regardless of this
+setting. The default is `false` if the setting is missing or invalid.
+
+## Browser title and branding
+
+The browser title follows the public site name and current page:
+
+```text
+<SiteName> - Home
+<SiteName> - Sign in
+<SiteName> - Account
+<SiteName> - Privacy
+<SiteName> - Red Page
+```
+
+The React entry has no generic logo or technology-brand favicon. Branding is
+reserved for later admin configuration.
+
+The React browser document title is dynamic:
+
+```text
+<SiteName> - Home
+<SiteName> - Sign in
+<SiteName> - Account
+<SiteName> - Privacy
+<SiteName> - Red Page
+```
+
+The React entry currently has no default logo or technology-brand favicon.
+Admin-configurable logo and favicon support is future work.
+
+## Public Sign-in Link
+
+The React header hides the Sign in link by default. This is configured with:
+
+```json
+{
+  "PublicUi": {
+    "ShowSignInLink": false
+  }
+}
+```
+
+Set `ShowSignInLink` to `true` to show the anonymous Sign in link. The setting
+can also be supplied as:
+
+```text
+PublicUi__ShowSignInLink=true
+```
+
+Anonymous users can always reach the sign-in route directly at
+`/account/sign-in`. Signed-in users see Account and Sign out regardless of the
+flag.
+
 ## Initialize the application owner and editors
 
 The application uses the Identity account ID, not an email address, as the
