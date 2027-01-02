@@ -271,9 +271,6 @@ function App() {
             <Link href="/privacy" color="inherit" underline="hover" sx={{ mr: 2 }}>
               Privacy
             </Link>
-            <Link href="/redpage.html" color="inherit" underline="hover">
-              Red Page
-            </Link>
             {isSignedIn && (
               <Link
                 href="/hometext"

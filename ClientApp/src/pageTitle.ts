@@ -8,7 +8,5 @@ export function pageTitle(siteName: string | null, pathname: string): string {
     return `${name} - Privacy`
   if (pathname === '/hometext')
     return `${name} - Home Text`
-  if (pathname === '/redpage')
-    return `${name} - Red Page`
   return `${name} - Home`
 }

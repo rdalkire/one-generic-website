@@ -108,7 +108,7 @@ describe('React public page', () => {
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Test Site'))
     expect(screen.getByRole('link', { name: 'Test Site' })).toHaveAttribute('href', '/')
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
-    expect(screen.getByRole('link', { name: 'Red Page' })).toHaveAttribute('href', '/redpage.html')
+    expect(screen.queryByRole('link', { name: 'Red Page' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
     expect(screen.queryByText('Sign in to manage content')).not.toBeInTheDocument()

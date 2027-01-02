@@ -89,13 +89,10 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
-    public async Task RedPageIsServedAsAStaticPage()
+    public async Task RedPageIsNotAvailable()
     {
         using var response = await _client.GetAsync("/redpage.html");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var html = await response.Content.ReadAsStringAsync();
-        Assert.Contains("background-color: red", html);
-        Assert.Contains("href=\"/\"", html);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
