@@ -59,18 +59,19 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
-    public async Task ReactIsServedAtRootAndPreviewRouteIsRemoved()
+    public async Task ReactIsServedAtRootAndPreviewRouteUsesNormalSpaFallback()
     {
         using var root = await _client.GetAsync("/");
         Assert.Equal(HttpStatusCode.OK, root.StatusCode);
         Assert.Contains("id=\"root\"", await root.Content.ReadAsStringAsync());
 
         using var preview = await _client.GetAsync("/react/");
-        Assert.Equal(HttpStatusCode.NotFound, preview.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Contains("id=\"root\"", await preview.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task ReactSpaFallbackDoesNotShadowReservedRoutes()
+    public async Task ReactSpaFallbackLeavesMatchedRoutesAndStaticAssetsAlone()
     {
         using var deepLink = await _client.GetAsync("/account/profile");
         Assert.Equal(HttpStatusCode.OK, deepLink.StatusCode);
@@ -193,10 +194,11 @@ public sealed class HttpCharacterizationTests : IDisposable
     }
 
     [Fact]
-    public async Task MoviesRoutesAreNoLongerAvailable()
+    public async Task MoviesImplementationIsNotExposed()
     {
         using var response = await _client.GetAsync("/Movies");
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("id=\"root\"", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

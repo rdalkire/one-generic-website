@@ -394,19 +394,6 @@ app.MapFallback(async (HttpContext context) =>
     }
 
     var path = context.Request.Path.Value ?? "/";
-    if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/openapi/", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/Identity/", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase) ||
-        path.Equals("/Movies", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/Movies/", StringComparison.OrdinalIgnoreCase) ||
-        path.Equals("/react", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/react/", StringComparison.OrdinalIgnoreCase))
-    {
-        context.Response.StatusCode = StatusCodes.Status404NotFound;
-        return;
-    }
-
     if (Path.HasExtension(path))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
