@@ -284,12 +284,17 @@ app.MapPost("/api/account/logout", async (
 
 app.MapGet("/api/content", (IHomeTextStore store) =>
 {
-    string? Value(HomeTextName name) => store.Read(name)?.Value;
+    string? Value(HomeTextName name)
+    {
+        var value = store.Read(name)?.Value;
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
     return Results.Ok(new
     {
         SiteName = Value(HomeTextName.SiteName),
         IndexBody = Value(HomeTextName.IndexBody),
-        PrivacyBody = Value(HomeTextName.PrivacyBody)
+        PrivacyBody = Value(HomeTextName.PrivacyBody),
+        SiteIcon = Value(HomeTextName.SiteIcon)
     });
 });
 

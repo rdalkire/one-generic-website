@@ -5,6 +5,93 @@ namespace StarterApp.Tests;
 public sealed class HomeTextCoreTests
 {
     [Fact]
+    public void SiteIconIsAValidHomeTextName()
+    {
+        Assert.True(Enum.IsDefined(HomeTextName.SiteIcon));
+    }
+
+    [Fact]
+    public void CreateOrReplaceStoresValidSiteIcon()
+    {
+        var store = new InMemoryHomeTextStore();
+        var useCase = new CreateOrReplaceHomeText(store);
+        const string svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2v20"/></svg>""";
+
+        var result = useCase.Execute(
+            new CreateOrReplaceHomeTextRequest(HomeTextName.SiteIcon, $"  {svg}  "));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(svg, store.Read(HomeTextName.SiteIcon)!.Value);
+    }
+
+    [Fact]
+    public void CreateOrReplaceAllowsWhitespaceToClearSiteIcon()
+    {
+        var store = new InMemoryHomeTextStore(
+            new HomeTextRecord(7, HomeTextName.SiteIcon, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        var useCase = new CreateOrReplaceHomeText(store);
+
+        var result = useCase.Execute(
+            new CreateOrReplaceHomeTextRequest(HomeTextName.SiteIcon, "  "));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(string.Empty, store.Read(HomeTextName.SiteIcon)!.Value);
+    }
+
+    [Fact]
+    public void EditAllowsWhitespaceToClearSiteIcon()
+    {
+        var store = new InMemoryHomeTextStore(
+            new HomeTextRecord(7, HomeTextName.SiteIcon, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        var useCase = new EditHomeText(store);
+
+        var result = useCase.Execute(
+            new EditHomeTextRequest(7, HomeTextName.SiteIcon, "  "));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(string.Empty, store.Read(HomeTextName.SiteIcon)!.Value);
+    }
+
+    [Theory]
+    [InlineData("<svg")]
+    [InlineData("<div>not svg</div>")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\"><foreignObject><div /></foreignObject></svg>")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"/>")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"https://example.test/icon.png\"/></svg>")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\"><path style=\"fill:url(https://example.test/paint)\"/></svg>")]
+    public void InvalidSiteIconFailsWithoutChangingStore(string svg)
+    {
+        var store = new InMemoryHomeTextStore(
+            new HomeTextRecord(7, HomeTextName.SiteIcon, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        var useCase = new CreateOrReplaceHomeText(store);
+
+        var result = useCase.Execute(
+            new CreateOrReplaceHomeTextRequest(HomeTextName.SiteIcon, svg));
+
+        Assert.Equal(HomeTextValidationError.InvalidSvg, result.Error);
+        Assert.Equal("<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+            store.Read(HomeTextName.SiteIcon)!.Value);
+    }
+
+    [Fact]
+    public void OversizedSiteIconFailsWithoutChangingStore()
+    {
+        var padding = new string(' ', (64 * 1024) + 1);
+        var svg = $"<svg xmlns=\"http://www.w3.org/2000/svg\">{padding}</svg>";
+        var store = new InMemoryHomeTextStore(
+            new HomeTextRecord(7, HomeTextName.SiteIcon, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        var useCase = new CreateOrReplaceHomeText(store);
+
+        var result = useCase.Execute(
+            new CreateOrReplaceHomeTextRequest(HomeTextName.SiteIcon, svg));
+
+        Assert.Equal(HomeTextValidationError.InvalidSvg, result.Error);
+        Assert.Equal("<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+            store.Read(HomeTextName.SiteIcon)!.Value);
+    }
+
+    [Fact]
     public void CreateOrReplaceKeepsExistingId()
     {
         var store = new InMemoryHomeTextStore(

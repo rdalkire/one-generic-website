@@ -181,9 +181,42 @@ public sealed class HttpCharacterizationTests : IDisposable
         Assert.True(document.RootElement.TryGetProperty("indexBody", out _));
         Assert.True(document.RootElement.TryGetProperty("privacyBody", out _));
         Assert.True(document.RootElement.TryGetProperty("siteName", out _));
+        Assert.True(document.RootElement.TryGetProperty("siteIcon", out var siteIcon));
+        Assert.Equal(JsonValueKind.Null, siteIcon.ValueKind);
         var text = document.RootElement.GetRawText();
         Assert.DoesNotContain("AspNetUsers", text);
         Assert.DoesNotContain("Movie", text);
+    }
+
+    [Fact]
+    public async Task PublicContentApiExposesConfiguredSiteIcon()
+    {
+        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SomeDbContext>();
+            var existing = db.HomeText.SingleOrDefault(item =>
+                item.Name == HomeTextNames.SiteIcon);
+            if (existing is null)
+            {
+                db.HomeText.Add(new HomeText
+                {
+                    Name = HomeTextNames.SiteIcon,
+                    Value = svg
+                });
+            }
+            else
+            {
+                existing.Value = svg;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        using var response = await _client.GetAsync("/api/content");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStreamAsync());
+        Assert.Equal(svg, document.RootElement.GetProperty("siteIcon").GetString());
     }
 
     [Fact]
@@ -191,6 +224,53 @@ public sealed class HttpCharacterizationTests : IDisposable
     {
         using var anonymous = await _client.GetAsync("/api/hometext");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+    }
+
+    [Fact]
+    public async Task ProtectedContentApiValidatesCreatesAndClearsSiteIcon()
+    {
+        await SignInOwnerAsync();
+        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0h10v10z\"/></svg>";
+
+        var validToken = await GetAntiforgeryTokenAsync();
+        using var validRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/SiteIcon");
+        validRequest.Headers.Add("X-XSRF-TOKEN", validToken);
+        validRequest.Content = JsonContent.Create(new { value = svg });
+        using var valid = await _client.SendAsync(validRequest);
+
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        using var validPayload = JsonDocument.Parse(
+            await valid.Content.ReadAsStreamAsync());
+        Assert.Equal("SiteIcon", validPayload.RootElement.GetProperty("name").GetString());
+        Assert.Equal(svg, validPayload.RootElement.GetProperty("value").GetString());
+
+        var invalidToken = await GetAntiforgeryTokenAsync();
+        using var invalidRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/SiteIcon");
+        invalidRequest.Headers.Add("X-XSRF-TOKEN", invalidToken);
+        invalidRequest.Content = JsonContent.Create(new
+        {
+            value = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"
+        });
+        using var invalid = await _client.SendAsync(invalidRequest);
+
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var invalidPayload = JsonDocument.Parse(
+            await invalid.Content.ReadAsStreamAsync());
+        Assert.Equal("InvalidSvg", invalidPayload.RootElement.GetProperty("error").GetString());
+
+        var clearToken = await GetAntiforgeryTokenAsync();
+        using var clearRequest = new HttpRequestMessage(
+            HttpMethod.Put, "/api/hometext/SiteIcon");
+        clearRequest.Headers.Add("X-XSRF-TOKEN", clearToken);
+        clearRequest.Content = JsonContent.Create(new { value = "  " });
+        using var clear = await _client.SendAsync(clearRequest);
+
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        using var clearPayload = JsonDocument.Parse(
+            await clear.Content.ReadAsStreamAsync());
+        Assert.Equal(string.Empty, clearPayload.RootElement.GetProperty("value").GetString());
     }
 
     [Fact]
@@ -212,6 +292,42 @@ public sealed class HttpCharacterizationTests : IDisposable
         Assert.True(paths.TryGetProperty("/api/content", out _));
         Assert.True(paths.TryGetProperty("/api/hometext", out _));
         Assert.True(paths.TryGetProperty("/api/hometext/{id}", out _));
+    }
+
+    private async Task SignInOwnerAsync()
+    {
+        using var ownerScope = _factory.Services.CreateScope();
+        var users = ownerScope.ServiceProvider
+            .GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<Microsoft.AspNetCore.Identity.IdentityUser>>();
+        var password = $"Test-{Guid.NewGuid():N}-Aa1!";
+        var owner = new Microsoft.AspNetCore.Identity.IdentityUser
+        {
+            Id = "owner-id",
+            UserName = "owner@example.test",
+            Email = "owner@example.test",
+            EmailConfirmed = true
+        };
+        Assert.True((await users.CreateAsync(owner, password)).Succeeded);
+
+        var token = await GetAntiforgeryTokenAsync();
+        using var loginRequest = new HttpRequestMessage(
+            HttpMethod.Post, "/api/account/login");
+        loginRequest.Headers.Add("X-XSRF-TOKEN", token);
+        loginRequest.Content = JsonContent.Create(
+            new AccountLoginRequest("owner@example.test", password));
+        using var login = await _client.SendAsync(loginRequest);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+    }
+
+    private async Task<string> GetAntiforgeryTokenAsync()
+    {
+        using var response = await _client.GetAsync("/api/antiforgery");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content
+            .ReadFromJsonAsync<AntiforgeryResponse>();
+        Assert.NotNull(payload);
+        Assert.False(string.IsNullOrWhiteSpace(payload.Token));
+        return payload.Token;
     }
 
     public void Dispose()

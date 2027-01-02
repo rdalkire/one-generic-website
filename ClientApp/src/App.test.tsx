@@ -114,6 +114,41 @@ describe('React public page', () => {
     expect(screen.queryByText('Sign in to manage content')).not.toBeInTheDocument()
   })
 
+  it('renders a valid SiteIcon to the left of the site name and favicon', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg>'
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url
+      if (url === '/api/content') {
+        return new Response(JSON.stringify({
+          siteName: 'Icon Site',
+          siteIcon: svg,
+          indexBody: 'Test raw index body',
+          privacyBody: 'Test privacy',
+        }), { status: 200 })
+      }
+      if (url === '/api/public-ui')
+        return new Response(JSON.stringify({ showSignInLink: false }), { status: 200 })
+      if (url === '/api/account/status')
+        return new Response(JSON.stringify({ signedIn: false }), { status: 200 })
+      throw new Error(`Unexpected fetch: ${url}`)
+    }))
+
+    render(<App />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Site icon' })).toBeInTheDocument())
+    const icon = screen.getByRole('img', { name: 'Site icon' })
+    const siteName = screen.getByRole('link', { name: 'Icon Site' })
+    expect(icon.compareDocumentPosition(siteName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await waitFor(() =>
+      expect(document.querySelector('link[rel="icon"]'))
+        .toHaveAttribute('href', expect.stringContaining('data:image/svg+xml')))
+  })
+
   it('renders the privacy body at the privacy route', async () => {
     window.history.replaceState({}, '', '/privacy')
     render(<App />)
@@ -154,6 +189,7 @@ describe('React public page', () => {
           { id: 1, name: 'SiteName', value: 'Test Site' },
           { id: 2, name: 'IndexBody', value: 'Reader-visible home text' },
           { id: 3, name: 'PrivacyBody', value: 'Test privacy' },
+          { id: 4, name: 'SiteIcon', value: '' },
         ]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -177,6 +213,15 @@ describe('React public page', () => {
       expect(screen.getByDisplayValue('Test Site')).toBeInTheDocument())
     expect(screen.getByDisplayValue('Reader-visible home text')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Test privacy')).toBeInTheDocument()
+    expect(screen.getByText('SiteIcon')).toBeInTheDocument()
+    const siteIconRow = screen.getByText('SiteIcon').closest('tr')
+    const siteIconTextArea = siteIconRow?.querySelector('textarea')
+    expect(siteIconTextArea).not.toBeNull()
+    fireEvent.change(siteIconTextArea!, {
+      target: { value: '<svg' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter valid, safe SVG.')
+    expect(siteIconRow?.querySelector('button')).toBeDisabled()
   })
 
   it('keeps home text out of the public signed-in view', async () => {

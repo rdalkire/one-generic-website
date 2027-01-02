@@ -5,5 +5,6 @@ public enum HomeTextValidationError
     EmptyValue,
     InvalidName,
     NameConflict,
-    NotFound
+    NotFound,
+    InvalidSvg
 }

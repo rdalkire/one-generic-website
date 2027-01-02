@@ -4,5 +4,6 @@ public enum HomeTextName
 {
     SiteName,
     IndexBody,
-    PrivacyBody
+    PrivacyBody,
+    SiteIcon
 }

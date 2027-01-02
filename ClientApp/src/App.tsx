@@ -26,6 +26,7 @@ import {
   type ThemePreference,
 } from './themePreference'
 import { pageTitle } from './pageTitle'
+import { siteIconDataUrl, validateSiteIcon } from './siteIcon'
 const IndexBodyMarkdown = lazy(async () => {
   const module = await import('./IndexBodyMarkdown')
   return { default: module.IndexBodyMarkdown }
@@ -33,6 +34,7 @@ const IndexBodyMarkdown = lazy(async () => {
 
 type PublicContent = {
   siteName: string | null
+  siteIcon: string | null
   indexBody: string | null
   privacyBody: string | null
 }
@@ -132,6 +134,26 @@ function App() {
     document.title = pageTitle(content?.siteName ?? null, window.location.pathname)
   }, [content?.siteName, accountView])
 
+  useEffect(() => {
+    const dataUrl = siteIconDataUrl(content?.siteIcon)
+    const existing = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (!dataUrl) {
+      existing?.remove()
+      return
+    }
+
+    const link = existing ?? document.createElement('link')
+    link.rel = 'icon'
+    link.type = 'image/svg+xml'
+    link.href = dataUrl
+    if (!existing)
+      document.head.appendChild(link)
+
+    return () => {
+      link.remove()
+    }
+  }, [content?.siteIcon])
+
   const loadPublicUi = async () => {
     const response = await fetch('/api/public-ui')
     if (!response.ok)
@@ -140,6 +162,7 @@ function App() {
     setShowSignInLink(options.showSignInLink)
   }
   const [showSignInLink, setShowSignInLink] = useState(false)
+  const toolbarIconUrl = siteIconDataUrl(content?.siteIcon)
 
   const loadAccountStatus = async () => {
     const response = await fetch('/api/account/status')
@@ -211,6 +234,11 @@ function App() {
   const replaceRecord = async (record: HomeTextRecord) => {
     setManagementError(null)
     try {
+      if (record.name === 'SiteIcon') {
+        const value = editing[record.id] ?? record.value
+        if (value.trim() && !validateSiteIcon(value))
+          throw new Error('SiteIcon must be a valid, safe SVG.')
+      }
       const token = await getAntiforgeryToken()
       const response = await fetch(`/api/hometext/${record.name}`, {
         method: 'PUT',
@@ -220,9 +248,18 @@ function App() {
         },
         body: JSON.stringify({ value: editing[record.id] ?? record.value }),
       })
-      if (!response.ok)
-        throw new Error(`Unable to save content (${response.status})`)
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null) as
+          | { error?: string }
+          | null
+        throw new Error(payload?.error
+          ? `Unable to save content: ${payload.error}`
+          : `Unable to save content (${response.status})`)
+      }
       await loadManagement()
+      const contentResponse = await fetch('/api/content')
+      if (contentResponse.ok)
+        setContent(await contentResponse.json() as PublicContent)
     } catch (reason) {
       setManagementError(reason instanceof Error ? reason.message : 'Unable to save content')
     }
@@ -263,11 +300,26 @@ function App() {
       <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <AppBar position="static" color="default" elevation={1}>
           <Toolbar sx={{ px: { xs: 1, sm: 2 }, flexWrap: 'wrap', rowGap: 1 }}>
-            <Typography component="h1" variant="h6" sx={{ flexGrow: 1 }}>
-              <Link href="/" color="inherit" underline="hover">
-                {content?.siteName ?? '(site name)'}
-              </Link>
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', flexGrow: 1, minWidth: 0 }}>
+              {toolbarIconUrl && (
+                <Box
+                  component="img"
+                  src={toolbarIconUrl}
+                  alt="Site icon"
+                  sx={{
+                    width: { xs: 48, sm: 56 },
+                    height: { xs: 48, sm: 56 },
+                    mr: 1,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <Typography component="h1" variant="h6">
+                <Link href="/" color="inherit" underline="hover">
+                  {content?.siteName ?? '(site name)'}
+                </Link>
+              </Typography>
+            </Box>
             <Link href="/privacy" color="inherit" underline="hover" sx={{ mr: 2 }}>
               Privacy
             </Link>
@@ -362,6 +414,13 @@ function App() {
                             {record.name}
                           </TableCell>
                           <TableCell>
+                            {record.name === 'SiteIcon' &&
+                              (editing[record.id] ?? record.value).trim() &&
+                              !validateSiteIcon(editing[record.id] ?? record.value) && (
+                                <Typography color="error" role="alert" sx={{ mb: 1 }}>
+                                  Enter valid, safe SVG.
+                                </Typography>
+                              )}
                             <TextField
                               fullWidth
                               multiline
@@ -378,6 +437,9 @@ function App() {
                           <TableCell align="right" sx={{ verticalAlign: 'top' }}>
                             <Button
                               variant="contained"
+                              disabled={record.name === 'SiteIcon' &&
+                                Boolean((editing[record.id] ?? record.value).trim()) &&
+                                !validateSiteIcon(editing[record.id] ?? record.value)}
                               onClick={() => void replaceRecord(record)}
                             >
                               Save

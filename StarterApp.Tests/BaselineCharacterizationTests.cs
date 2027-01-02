@@ -26,6 +26,50 @@ public sealed class BaselineCharacterizationTests : IDisposable
     }
 
     [Fact]
+    public async Task SiteIconPersistsThroughEfHomeTextStoreAndKeepsExistingEnumValues()
+    {
+        Assert.Equal(0, (int)HomeTextNames.SiteName);
+        Assert.Equal(1, (int)HomeTextNames.IndexBody);
+        Assert.Equal(2, (int)HomeTextNames.PrivacyBody);
+        Assert.Equal(3, (int)HomeTextNames.SiteIcon);
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SomeDbContext>();
+        var store = new EfHomeTextStore(db);
+        var useCase = new CreateOrReplaceHomeText(store);
+        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0h10v10z\"/></svg>";
+
+        var created = useCase.Execute(
+            new CreateOrReplaceHomeTextRequest(HomeTextName.SiteIcon, svg));
+
+        Assert.True(created.Succeeded);
+        Assert.Equal(svg, store.Read(HomeTextName.SiteIcon)!.Value);
+        Assert.Equal((int)HomeTextNames.SiteIcon,
+            await db.HomeText
+                .Where(item => item.Name == HomeTextNames.SiteIcon)
+                .Select(item => (int)item.Name)
+                .SingleAsync());
+    }
+
+    [Fact]
+    public async Task WhitespaceSiteIconPersistsAsClearedEmptyValue()
+    {
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SomeDbContext>();
+        var store = new EfHomeTextStore(db);
+        var useCase = new CreateOrReplaceHomeText(store);
+
+        var cleared = useCase.Execute(
+            new CreateOrReplaceHomeTextRequest(HomeTextName.SiteIcon, "  "));
+
+        Assert.True(cleared.Succeeded);
+        Assert.Equal(string.Empty, store.Read(HomeTextName.SiteIcon)!.Value);
+        Assert.Equal(string.Empty,
+            (await db.HomeText.SingleAsync(item =>
+                item.Name == HomeTextNames.SiteIcon)).Value);
+    }
+
+    [Fact]
     public async Task CreatingDuplicateNameReplacesValueWithoutCreatingAnotherRecord()
     {
         using var scope = _services.CreateScope();
@@ -58,8 +102,30 @@ public sealed class BaselineCharacterizationTests : IDisposable
 
         using var verification = _services.CreateScope();
         var values = verification.ServiceProvider.GetRequiredService<SomeDbContext>().HomeText.ToList();
-        Assert.Equal(2, values.Count);
+        Assert.Equal(3, values.Count);
         Assert.DoesNotContain(values, item => item.Name == HomeTextNames.IndexBody);
+    }
+
+    [Fact]
+    public void SeedingAddsMissingSiteIconToExistingDatabase()
+    {
+        using (var scope = _services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SomeDbContext>();
+            db.HomeText.AddRange(
+                new HomeText { Name = HomeTextNames.SiteName, Value = "Existing site" },
+                new HomeText { Name = HomeTextNames.IndexBody, Value = "Existing body" },
+                new HomeText { Name = HomeTextNames.PrivacyBody, Value = "Existing privacy" });
+            db.SaveChanges();
+        }
+
+        SeedData.Initialize(_services);
+
+        using var verification = _services.CreateScope();
+        var verificationDb = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
+        var siteIcon = Assert.Single(verificationDb.HomeText,
+            item => item.Name == HomeTextNames.SiteIcon);
+        Assert.Equal(string.Empty, siteIcon.Value);
     }
 
     [Fact]
@@ -80,7 +146,8 @@ public sealed class BaselineCharacterizationTests : IDisposable
 
         using var verification = _services.CreateScope();
         var dbAfterSeeding = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
-        var saved = Assert.Single(dbAfterSeeding.HomeText);
+        var saved = Assert.Single(dbAfterSeeding.HomeText,
+            item => item.Name == HomeTextNames.IndexBody);
         Assert.Equal(originalId, saved.Id);
         Assert.Equal("existing content", saved.Value);
     }
@@ -116,7 +183,7 @@ public sealed class BaselineCharacterizationTests : IDisposable
 
         using var verification = _services.CreateScope();
         var db = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
-        Assert.Equal(3, db.HomeText.Count());
+        Assert.Equal(4, db.HomeText.Count());
     }
 
     [Fact]
@@ -126,6 +193,7 @@ public sealed class BaselineCharacterizationTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<SomeDbContext>();
             db.HomeText.Add(new HomeText { Name = HomeTextNames.IndexBody, Value = "existing content" });
+            db.HomeText.Add(new HomeText { Name = HomeTextNames.SiteIcon, Value = string.Empty });
             db.SaveChanges();
         }
         using (var command = _connection.CreateCommand())
@@ -138,7 +206,8 @@ public sealed class BaselineCharacterizationTests : IDisposable
 
         using var verification = _services.CreateScope();
         var dbAfterSeeding = verification.ServiceProvider.GetRequiredService<SomeDbContext>();
-        Assert.Equal("existing content", Assert.Single(dbAfterSeeding.HomeText).Value);
+        Assert.Equal("existing content", Assert.Single(dbAfterSeeding.HomeText,
+            item => item.Name == HomeTextNames.IndexBody).Value);
     }
 
     [Fact]

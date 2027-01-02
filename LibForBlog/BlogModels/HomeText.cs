@@ -2,8 +2,12 @@ using System.ComponentModel.DataAnnotations;
 
 namespace LibForBlog.BlogModels
 {
-    public enum HomeTextNames{
-        SiteName, IndexBody, PrivacyBody
+    public enum HomeTextNames
+    {
+        SiteName,
+        IndexBody,
+        PrivacyBody,
+        SiteIcon
     }
 
     public class HomeText{

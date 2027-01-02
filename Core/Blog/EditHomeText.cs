@@ -11,8 +11,15 @@ public sealed class EditHomeText(IHomeTextStore store)
     {
         if (!Enum.IsDefined(request.Name))
             return HomeTextResult.Failure(HomeTextValidationError.InvalidName);
-        if (string.IsNullOrWhiteSpace(request.Value))
+
+        var isSiteIcon = request.Name == HomeTextName.SiteIcon;
+        var value = request.Value.Trim();
+        if (string.IsNullOrWhiteSpace(value) && isSiteIcon)
+            value = string.Empty;
+        else if (string.IsNullOrWhiteSpace(value))
             return HomeTextResult.Failure(HomeTextValidationError.EmptyValue);
+        else if (isSiteIcon && !SvgValidator.IsValid(value))
+            return HomeTextResult.Failure(HomeTextValidationError.InvalidSvg);
 
         var existing = store.Read(request.Id);
         if (existing is null)
@@ -23,6 +30,6 @@ public sealed class EditHomeText(IHomeTextStore store)
             return HomeTextResult.Failure(HomeTextValidationError.NameConflict);
 
         return HomeTextResult.Success(store.Replace(
-            existing with { Name = request.Name, Value = request.Value }));
+            existing with { Name = request.Name, Value = value }));
     }
 }

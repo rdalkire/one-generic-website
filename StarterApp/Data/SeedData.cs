@@ -33,8 +33,23 @@ namespace StarterApp.Data
                         {
                             Name = HomeTextNames.PrivacyBody,
                             Value = "(privacy policy text)"
+                        },
+                        new HomeText
+                        {
+                            Name = HomeTextNames.SiteIcon,
+                            Value = string.Empty
                         }
                     );
+                    isSeeding = true;
+                }
+                else if (!context.HomeText.Any(item =>
+                    item.Name == HomeTextNames.SiteIcon))
+                {
+                    context.HomeText.Add(new HomeText
+                    {
+                        Name = HomeTextNames.SiteIcon,
+                        Value = string.Empty
+                    });
                     isSeeding = true;
                 }
 
